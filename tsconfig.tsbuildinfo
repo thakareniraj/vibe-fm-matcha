@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/galleryfeedview.tsx","./src/components/musicplayerdock.tsx","./src/components/soundlabview.tsx","./src/components/spotifyqrlogin.tsx","./src/components/youtubeqrlogin.tsx","./src/lib/aestheticfeed.ts","./src/lib/ambientaudio.ts","./src/lib/spotify.ts","./src/lib/youtubeauth.ts"],"version":"5.6.3"}
