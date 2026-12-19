@@ -74,10 +74,17 @@ app.get('/api/spotify-qr/poll/:sessionId', (req, res) => {
 });
 
 // --- YouTube / Google Official Device Code Flow (TVs & Limited-Input Devices) ---
+// Lets the UI know whether the server already holds Google credentials (so visitors never paste any)
+app.get('/api/youtube-qr/config', (_req, res) => {
+  res.json({ configured: Boolean(process.env.GOOGLE_TV_CLIENT_ID && process.env.GOOGLE_TV_CLIENT_SECRET) });
+});
+
 app.post('/api/youtube-qr/init', async (req, res) => {
-  const clientId = (req.body?.clientId || process.env.GOOGLE_TV_CLIENT_ID || '').trim();
+  const clientId = (process.env.GOOGLE_TV_CLIENT_ID || req.body?.clientId || '').trim();
   if (!clientId) {
-    return res.status(400).json({ error: 'Missing Google TV/Device OAuth Client ID' });
+    return res.status(400).json({
+      error: 'YouTube login is not set up yet: add GOOGLE_TV_CLIENT_ID and GOOGLE_TV_CLIENT_SECRET to .env and restart the relay.',
+    });
   }
   try {
     const r = await fetch('https://oauth2.googleapis.com/device/code', {
@@ -105,8 +112,8 @@ app.post('/api/youtube-qr/init', async (req, res) => {
 });
 
 app.post('/api/youtube-qr/poll', async (req, res) => {
-  const clientId = (req.body?.clientId || process.env.GOOGLE_TV_CLIENT_ID || '').trim();
-  const clientSecret = (req.body?.clientSecret || process.env.GOOGLE_TV_CLIENT_SECRET || '').trim();
+  const clientId = (process.env.GOOGLE_TV_CLIENT_ID || req.body?.clientId || '').trim();
+  const clientSecret = (process.env.GOOGLE_TV_CLIENT_SECRET || req.body?.clientSecret || '').trim();
   const deviceCode = req.body?.deviceCode;
   if (!clientId || !deviceCode) {
     return res.status(400).json({ error: 'Missing clientId or deviceCode' });
@@ -126,17 +133,54 @@ app.post('/api/youtube-qr/poll', async (req, res) => {
     });
     const data = await r.json();
     if (data.access_token) {
-      return res.json({ status: 'completed', accessToken: data.access_token });
+      return res.json({
+        status: 'completed',
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token || null,
+        expiresIn: data.expires_in || 3600,
+      });
     }
     if (data.error === 'authorization_pending' || data.error === 'slow_down') {
       return res.json({ status: 'pending' });
     }
-    return res.status(400).json({ error: data.error_description || data.error || 'Authorization failed' });
+    const hints = {
+      access_denied: 'Google denied access. Either you pressed Cancel, or this Google account is not on the Test users list of your OAuth consent screen (add it there, then try again).',
+      expired_token: 'The code expired. Generate a new QR.',
+      invalid_client: 'Google rejected the client ID/secret. Check GOOGLE_TV_CLIENT_ID and GOOGLE_TV_CLIENT_SECRET in .env (client type must be "TVs and Limited Input devices").',
+    };
+    console.warn('youtube poll error:', data.error, data.error_description || '');
+    return res.status(400).json({ error: hints[data.error] || data.error_description || data.error || 'Authorization failed' });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Poll failed' });
   }
 });
 
+// Access tokens last ~1h; the refresh token (kept in the browser) swaps for a new one here
+app.post('/api/youtube-qr/refresh', async (req, res) => {
+  const clientId = (process.env.GOOGLE_TV_CLIENT_ID || req.body?.clientId || '').trim();
+  const clientSecret = (process.env.GOOGLE_TV_CLIENT_SECRET || req.body?.clientSecret || '').trim();
+  const refreshToken = req.body?.refreshToken;
+  if (!clientId || !refreshToken) {
+    return res.status(400).json({ error: 'Missing clientId or refreshToken' });
+  }
+  try {
+    const body = new URLSearchParams({ client_id: clientId, refresh_token: refreshToken, grant_type: 'refresh_token' });
+    if (clientSecret) body.set('client_secret', clientSecret);
+    const r = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+    const data = await r.json();
+    if (!data.access_token) {
+      return res.status(400).json({ error: data.error_description || data.error || 'Refresh failed' });
+    }
+    res.json({ accessToken: data.access_token, expiresIn: data.expires_in || 3600 });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Refresh failed' });
+  }
+});
+
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Spotify QR Relay listening on http://0.0.0.0:${PORT} (LAN IP: ${getLanIp()})`);
+  console.log(`vibe.fm relay listening on http://0.0.0.0:${PORT} (LAN IP: ${getLanIp()})`);
 });

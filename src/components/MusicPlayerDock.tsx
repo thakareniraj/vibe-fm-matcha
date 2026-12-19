@@ -11,9 +11,11 @@ export interface YouTubePreset {
 }
 
 export const YOUTUBE_PRESETS: YouTubePreset[] = [
-  { id: 'jfKfPfyJRdk', title: 'Lofi Hip Hop Radio — Beats to Relax/Study', subtitle: 'YouTube Default Stream' },
+  // First entry is the default: a regular (non-live) upload, which embeds far more reliably than live streams
+  { id: 'lTRiuFIWV54', title: '1 A.M Study Session — Lofi Hip Hop Mix', subtitle: 'YouTube Default Mix' },
+  { id: '5qap5aO4i9A', title: 'Lofi Hip Hop Radio — Beats to Relax/Study', subtitle: 'YouTube Live Stream' },
+  { id: 'jfKfPfyJRdk', title: 'Lofi Hip Hop Radio — Beats to Sleep/Chill', subtitle: 'YouTube Live Stream' },
   { id: '4xDzrJKXOOY', title: 'Synthwave Radio — Chill / Retro Beats', subtitle: 'YouTube Synth Stream' },
-  { id: 'DWcJFNfaw9c', title: 'Warm Night Ambient — Cozy Study Mix', subtitle: 'YouTube Ambient Stream' },
 ];
 
 interface Props {
@@ -49,8 +51,9 @@ declare global {
       ) => {
         playVideo: () => void;
         pauseVideo: () => void;
-        loadVideoById: (id: string) => void;
-        loadPlaylist: (opts: { listType: 'playlist'; list: string; index?: number; startSeconds?: number }) => void;
+        loadVideoById: (opts: { videoId: string; suggestedQuality?: string }) => void;
+        loadPlaylist: (opts: { listType: 'playlist'; list: string; index?: number; startSeconds?: number; suggestedQuality?: string }) => void;
+        nextVideo: () => void;
         destroy: () => void;
       };
     };
@@ -89,6 +92,7 @@ export function MusicPlayerDock({
 }: Props) {
   const [presetIdx, setPresetIdx] = useState(0);
   const [customUrl, setCustomUrl] = useState('');
+  const [pastedItem, setPastedItem] = useState<YouTubePreset | null>(null);
   const [ytPlaying, setYtPlaying] = useState(false);
   const [ytReady, setYtReady] = useState(false);
   const [ytError, setYtError] = useState<string | null>(null);
@@ -98,16 +102,44 @@ export function MusicPlayerDock({
   const playerRef = useRef<InstanceType<NonNullable<Window['YT']>['Player']> | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const pendingPlayRef = useRef(false);
-  const pendingVideoIdRef = useRef<string | null>(null);
+  const pendingItemRef = useRef<YouTubePreset | null>(null);
+  const autoSkipsRef = useRef(0);
+  const onPresetRef = useRef<(() => void) | null>(null);
 
-  const currentPreset = selectedVideo || YOUTUBE_PRESETS[presetIdx];
+  const selectedVideoRef = useRef(selectedVideo);
+  selectedVideoRef.current = selectedVideo;
+  const pastedRef = useRef(pastedItem);
+  pastedRef.current = pastedItem;
+  const currentPreset = pastedItem || selectedVideo || YOUTUBE_PRESETS[presetIdx];
+
+  // Small frame -> ask for 360p instead of letting YouTube pick 720p (a hint; YouTube may ignore it)
+  const startItem = (player: NonNullable<typeof playerRef.current>, item: YouTubePreset) => {
+    if (item.isPlaylist) player.loadPlaylist({ listType: 'playlist', list: item.id, suggestedQuality: 'medium' });
+    else player.loadVideoById({ videoId: item.id, suggestedQuality: 'medium' });
+  };
+
+  const loadItem = (item: YouTubePreset) => {
+    const player = playerRef.current;
+    if (!player || !ytReady) {
+      pendingItemRef.current = item;
+      return;
+    }
+    startItem(player, item);
+  };
 
   useEffect(() => {
+    let cancelled = false;
+    // The YT API replaces the element it is given with an iframe and removes it on destroy().
+    // Give it a throwaway child so React's own mount node survives StrictMode remounts.
+    const host = document.createElement('div');
+    host.style.cssText = 'width:100%;height:100%';
+    mountRef.current?.appendChild(host);
+
     const initPlayer = () => {
-      if (!mountRef.current || !window.YT?.Player || playerRef.current) return;
-      playerRef.current = new window.YT.Player(mountRef.current, {
-        height: '112',
-        width: '186',
+      if (cancelled || !window.YT?.Player || playerRef.current) return;
+      playerRef.current = new window.YT.Player(host, {
+        height: '100%',
+        width: '100%',
         videoId: YOUTUBE_PRESETS[0].id,
         playerVars: {
           autoplay: 0,
@@ -119,26 +151,39 @@ export function MusicPlayerDock({
         },
         events: {
           onReady: () => {
+            if (cancelled) return;
             setYtReady(true);
             setYtError(null);
-            if (pendingVideoIdRef.current) {
-              const vid = pendingVideoIdRef.current;
-              pendingVideoIdRef.current = null;
+            const player = playerRef.current;
+            const pending = pendingItemRef.current;
+            if (pending && player) {
+              pendingItemRef.current = null;
               pendingPlayRef.current = false;
-              playerRef.current?.loadVideoById(vid);
-              setYtPlaying(true);
+              startItem(player, pending);
             } else if (pendingPlayRef.current) {
               pendingPlayRef.current = false;
-              playerRef.current?.playVideo();
+              player?.playVideo();
             }
           },
           onStateChange: (e) => {
-            setYtPlaying(e.data === 1);
-            if (e.data === 1) setYtError(null);
+            if (cancelled) return;
+            // 1 = playing, 3 = buffering; everything else (paused, ended, cued, unstarted) shows "Play"
+            setYtPlaying(e.data === 1 || e.data === 3);
+            if (e.data === 1) {
+              setYtError(null);
+              autoSkipsRef.current = 0;
+            }
           },
           onError: () => {
-            setYtError('Stream unavailable — try Next Stream or paste any link');
+            if (cancelled) return;
             setYtPlaying(false);
+            // A broken preset shouldn't strand the user: hop to the next one automatically
+            if (autoSkipsRef.current < YOUTUBE_PRESETS.length - 1 && onPresetRef.current) {
+              autoSkipsRef.current += 1;
+              onPresetRef.current();
+              return;
+            }
+            setYtError('Video unavailable — try Next Stream or paste another link');
           },
         },
       });
@@ -147,93 +192,101 @@ export function MusicPlayerDock({
     if (window.YT?.Player) {
       initPlayer();
     } else {
-      const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
-      if (!existing) {
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        prev?.();
+        initPlayer();
+      };
+      if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
         const tag = document.createElement('script');
         tag.src = 'https://www.youtube.com/iframe_api';
         document.body.appendChild(tag);
       }
-      window.onYouTubeIframeAPIReady = initPlayer;
     }
 
     return () => {
+      cancelled = true;
       playerRef.current?.destroy();
       playerRef.current = null;
+      host.remove();
       setYtReady(false);
+      setYtPlaying(false);
     };
   }, []);
 
+  // Always point at the latest closure (it reads the current presetIdx / ytReady)
   useEffect(() => {
-    if (!selectedVideo || !playerRef.current || !ytReady) return;
+    onPresetRef.current = autoSkipPreset;
+  });
+
+  // A video chosen from the connect modal (library or pasted link) wins over presets
+  useEffect(() => {
+    if (!selectedVideo) return;
+    setPastedItem(null);
     setYtError(null);
-    if (selectedVideo.isPlaylist) {
-      playerRef.current.loadPlaylist({ listType: 'playlist', list: selectedVideo.id });
-    } else {
-      playerRef.current.loadVideoById(selectedVideo.id);
-    }
-    setYtPlaying(true);
+    loadItem(selectedVideo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedVideo, ytReady]);
 
   const togglePlay = () => {
     if (spotifyEmbedUrl) onClearSpotifyEmbed();
-    if (!playerRef.current || !ytReady) {
+    const player = playerRef.current;
+    if (!player || !ytReady) {
       pendingPlayRef.current = true;
       return;
     }
-    if (ytPlaying) {
-      playerRef.current.pauseVideo();
-      setYtPlaying(false);
-    } else {
-      playerRef.current.playVideo();
-      setYtPlaying(true);
+    if (ytPlaying) player.pauseVideo();
+    else player.playVideo();
+  };
+
+  const autoSkipPreset = () => {
+    if (selectedVideoRef.current || pastedRef.current) {
+      setYtError('Video unavailable — try Next Stream or paste another link');
+      return;
     }
+    nextPreset();
   };
 
   const nextPreset = () => {
     if (spotifyEmbedUrl) onClearSpotifyEmbed();
     if (selectedVideo) onClearSelectedVideo();
+    setPastedItem(null);
     const next = (presetIdx + 1) % YOUTUBE_PRESETS.length;
     setPresetIdx(next);
     setYtError(null);
-    const nextId = YOUTUBE_PRESETS[next].id;
-    if (playerRef.current && ytReady) {
-      playerRef.current.loadVideoById(nextId);
-      setYtPlaying(true);
-    } else {
-      pendingVideoIdRef.current = nextId;
-    }
+    loadItem(YOUTUBE_PRESETS[next]);
   };
 
   const handlePasteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customUrl.trim()) return;
 
-    // 1) Check if it's a Spotify link (zero-login embed!)
+    // 1) Spotify link (zero-login embed)
     if (onLoadSpotifyUrl(customUrl)) {
       playerRef.current?.pauseVideo();
-      setYtPlaying(false);
       setYtError(null);
       setCustomUrl('');
       return;
     }
 
-    // 2) Otherwise check if it's a YouTube Playlist or Video link (zero-login!)
+    // 2) YouTube playlist or video link (zero-login)
     const ytParsed = parseYouTubeInput(customUrl);
     if (!ytParsed) {
       setYtError('Paste a YouTube video/playlist link or a Spotify link');
       return;
     }
     onClearSpotifyEmbed();
+    if (selectedVideo) onClearSelectedVideo();
     setYtError(null);
-    if (playerRef.current && ytReady) {
-      if (ytParsed.type === 'playlist') {
-        playerRef.current.loadPlaylist({ listType: 'playlist', list: ytParsed.id });
-      } else {
-        playerRef.current.loadVideoById(ytParsed.id);
-      }
-      setYtPlaying(true);
-      setCustomUrl('');
-    }
+    const item: YouTubePreset = {
+      id: ytParsed.id,
+      title: ytParsed.type === 'playlist' ? 'Your YouTube Playlist' : 'Your YouTube Track',
+      subtitle: 'YouTube Link',
+      isPlaylist: ytParsed.type === 'playlist',
+    };
+    setPastedItem(item);
+    loadItem(item);
+    setCustomUrl('');
   };
 
   const isSpotifyConnected = Boolean(spotifyToken && spotifyTrack);

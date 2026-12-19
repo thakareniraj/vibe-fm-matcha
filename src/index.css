@@ -564,7 +564,7 @@ body {
 .player-dock {
   padding: 20px 24px;
   display: grid;
-  grid-template-columns: 186px 1fr;
+  grid-template-columns: auto 1fr;
   gap: 22px;
   align-items: center;
 }
@@ -576,8 +576,10 @@ body {
 }
 
 .album-art {
-  width: 186px;
-  height: 112px;
+  /* YouTube's embed needs a viewport of at least 200x200 to play reliably */
+  width: 356px;
+  height: 200px;
+  max-width: 100%;
   border-radius: 20px;
   background: var(--grad);
   overflow: hidden;

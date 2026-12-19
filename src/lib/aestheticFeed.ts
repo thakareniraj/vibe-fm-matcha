@@ -12,7 +12,8 @@ export interface AestheticImage {
 export interface CuratedMood {
   slug: string;
   label: string;
-  arenaSlug: string;
+  /** Optional public Are.na channel slug. Leave unset to use the curated photos only (no network call). */
+  arenaSlug?: string;
   photos: AestheticImage[];
 }
 
@@ -20,7 +21,6 @@ export const CURATED_CHANNELS: CuratedMood[] = [
   {
     slug: 'matcha-calm',
     label: 'Matcha & Calm',
-    arenaSlug: 'matcha-aesthetic',
     photos: [
       {
         id: 'm1',
@@ -63,7 +63,6 @@ export const CURATED_CHANNELS: CuratedMood[] = [
   {
     slug: 'japandi-spaces',
     label: 'Japandi Spaces',
-    arenaSlug: 'japanese-interiors',
     photos: [
       {
         id: 'j1',
@@ -106,7 +105,6 @@ export const CURATED_CHANNELS: CuratedMood[] = [
   {
     slug: 'lofi-rain',
     label: 'Lo-Fi & Rain',
-    arenaSlug: 'lofi-aesthetics',
     photos: [
       {
         id: 'l1',
@@ -152,6 +150,8 @@ export const FALLBACK_IMAGES: AestheticImage[] = CURATED_CHANNELS[0].photos;
 
 export async function fetchArenaChannel(slug: string): Promise<AestheticImage[]> {
   const mood = CURATED_CHANNELS.find((c) => c.slug === slug) || CURATED_CHANNELS[0];
+  // The channel slugs we guessed earlier don't exist (404), so only call Are.na for a verified one
+  if (!mood.arenaSlug) return mood.photos;
   try {
     const res = await fetch(`https://api.are.na/v2/channels/${encodeURIComponent(mood.arenaSlug)}?per=8`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

@@ -1,115 +1,165 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 
 interface Props {
-  tvClientId: string;
-  tvClientSecret: string;
-  onSuccess: (accessToken: string) => void;
+  /** Optional overrides; normally the relay's .env holds the Google credentials. */
+  tvClientId?: string;
+  tvClientSecret?: string;
+  onSuccess: (session: { accessToken: string; refreshToken?: string | null; expiresIn?: number }) => void;
 }
 
-export function YouTubeQrLogin({ tvClientId, tvClientSecret, onSuccess }: Props) {
+interface InitResponse {
+  error?: string;
+  userCode?: string;
+  verificationUrl?: string;
+  interval?: number;
+  deviceCode?: string;
+  expiresIn?: number;
+}
+
+export function YouTubeQrLogin({ tvClientId = '', tvClientSecret = '', onSuccess }: Props) {
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
-  const [userCode, setUserCode] = useState<string>('');
-  const [verifyUrl, setVerifyUrl] = useState<string>('https://www.google.com/device');
-  const [status, setStatus] = useState<string>('Generating YouTube QR code...');
+  const [userCode, setUserCode] = useState('');
+  const [verifyUrl, setVerifyUrl] = useState('https://www.google.com/device');
+  const [status, setStatus] = useState('Generating YouTube QR code...');
   const [error, setError] = useState<string | null>(null);
+  const [expired, setExpired] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  // Latest callback in a ref so a new inline function from the parent doesn't restart the flow.
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
 
   useEffect(() => {
-    if (!tvClientId.trim()) return;
     let pollTimer: number | undefined;
+    let expiryTimer: number | undefined;
     let cancelled = false;
 
-    (async () => {
+    // Debounce so typing a Client ID in setup doesn't fire a request per keystroke
+    const startTimer = window.setTimeout(async () => {
       try {
         setError(null);
+        setExpired(false);
+        setQrDataUrl(null);
+        setUserCode('');
+        setStatus('Generating YouTube QR code...');
+
         const res = await fetch('/api/youtube-qr/init', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ clientId: tvClientId.trim() }),
         });
         const raw = await res.text();
-        let data: { error?: string; userCode?: string; verificationUrl?: string; interval?: number; deviceCode?: string } = {};
+        let data: InitResponse = {};
         try {
           data = raw ? JSON.parse(raw) : {};
         } catch {
-          throw new Error(`Relay returned non-JSON (${res.status}). Is \`npm run relay\` running?`);
+          throw new Error('The login relay is not running. Start it with `npm run relay` and try again.');
         }
         if (!res.ok || !data.verificationUrl || !data.userCode || !data.deviceCode) {
-          throw new Error(data.error || 'Failed to start YouTube QR');
+          throw new Error(data.error || 'Failed to start YouTube QR login');
         }
         if (cancelled) return;
 
+        // Google says the verification URL must not be modified, so the QR is the plain URL and the code is typed in
+        const target = data.verificationUrl;
         setUserCode(data.userCode);
-        setVerifyUrl(data.verificationUrl);
-        const dataUrl = await QRCode.toDataURL(data.verificationUrl, {
-          width: 200,
+        setVerifyUrl(target);
+        const dataUrl = await QRCode.toDataURL(target, {
+          width: 220,
           margin: 2,
           color: { dark: '#1B2A22', light: '#FFFDF8' },
         });
         if (cancelled) return;
         setQrDataUrl(dataUrl);
-        setStatus('Scan QR with your phone and enter the code below:');
+        setStatus('Scan with your phone, enter the code below on the Google page, then approve. This page connects automatically.');
+
+        expiryTimer = window.setTimeout(() => {
+          if (cancelled) return;
+          window.clearInterval(pollTimer);
+          setExpired(true);
+          setQrDataUrl(null);
+          setStatus('This code expired.');
+        }, (data.expiresIn || 1800) * 1000);
 
         const intervalMs = Math.max(5, data.interval || 5) * 1000;
+        let polling = false;
         pollTimer = window.setInterval(async () => {
-          const pr = await fetch('/api/youtube-qr/poll', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              clientId: tvClientId.trim(),
-              clientSecret: tvClientSecret.trim(),
-              deviceCode: data.deviceCode,
-            }),
-          });
-          const pRaw = await pr.text();
-          let pData: { status?: string; accessToken?: string; error?: string } = {};
+          if (polling || cancelled) return;
+          polling = true;
           try {
-            pData = pRaw ? JSON.parse(pRaw) : {};
+            const pr = await fetch('/api/youtube-qr/poll', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                clientId: tvClientId.trim(),
+                clientSecret: tvClientSecret.trim(),
+                deviceCode: data.deviceCode,
+              }),
+            });
+            const pData: {
+              status?: string;
+              accessToken?: string;
+              refreshToken?: string | null;
+              expiresIn?: number;
+              error?: string;
+            } = await pr.json().catch(() => ({}));
+            if (cancelled) return;
+            if (pData.status === 'completed' && pData.accessToken) {
+              window.clearInterval(pollTimer);
+              window.clearTimeout(expiryTimer);
+              setStatus('Connected! Loading your playlists...');
+              onSuccessRef.current({
+                accessToken: pData.accessToken,
+                refreshToken: pData.refreshToken,
+                expiresIn: pData.expiresIn,
+              });
+            } else if (!pr.ok && pData.error) {
+              window.clearInterval(pollTimer);
+              window.clearTimeout(expiryTimer);
+              setError(pData.error);
+            }
           } catch {
-            return;
-          }
-          if (pData.status === 'completed' && pData.accessToken) {
-            window.clearInterval(pollTimer);
-            localStorage.setItem('vibe_fm_yt_token', pData.accessToken);
-            onSuccess(pData.accessToken);
-          } else if (!pr.ok && pData.error) {
-            window.clearInterval(pollTimer);
-            setError(pData.error);
+            // relay hiccup: try again on the next tick
+          } finally {
+            polling = false;
           }
         }, intervalMs);
       } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'YouTube QR unavailable');
-        }
+        if (!cancelled) setError(err instanceof Error ? err.message : 'YouTube QR unavailable');
       }
-    })();
+    }, 400);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(startTimer);
+      window.clearTimeout(expiryTimer);
       if (pollTimer) window.clearInterval(pollTimer);
     };
-  }, [tvClientId, tvClientSecret, onSuccess]);
+  }, [tvClientId, tvClientSecret, attempt]);
 
-  if (!tvClientId.trim()) {
-    return (
-      <p className="card-sub">
-        To enable YouTube QR login, add a <b>TVs &amp; Limited Input devices</b> Google OAuth Client ID under Site Owner Setup below.
-      </p>
-    );
-  }
+  const regenerate = useCallback(() => setAttempt((n) => n + 1), []);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '8px 0' }}>
-      {error && <p className="card-sub" style={{ color: 'var(--terracotta)' }}>{error}</p>}
+      {error && (
+        <div className="card-sub" style={{ color: 'var(--terracotta)', textAlign: 'center' }}>
+          <p>{error}</p>
+          <button className="btn-glass" style={{ marginTop: 8 }} onClick={regenerate}>Try again</button>
+        </div>
+      )}
       {qrDataUrl && (
         <img
           src={qrDataUrl}
-          alt="Scan to log in to YouTube"
+          alt="Scan to connect your YouTube account"
           style={{ borderRadius: 18, border: '2px solid var(--glass-border)', boxShadow: 'var(--shadow)' }}
         />
       )}
-      <p className="card-sub" style={{ textAlign: 'center' }}>{status}</p>
-      {userCode && (
+      {!error && <p className="card-sub" style={{ textAlign: 'center' }}>{status}</p>}
+      {expired && (
+        <button className="btn-primary" onClick={regenerate}>Generate new QR</button>
+      )}
+      {userCode && !expired && (
         <div className="pill-row" style={{ alignItems: 'center' }}>
           <code style={{ fontSize: 22, fontWeight: 800, letterSpacing: 3, padding: '6px 14px', background: 'var(--glass-strong)', borderRadius: 12 }}>
             {userCode}
@@ -119,9 +169,11 @@ export function YouTubeQrLogin({ tvClientId, tvClientSecret, onSuccess }: Props)
           </button>
         </div>
       )}
-      <a href={verifyUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: 'var(--matcha)', fontWeight: 600 }}>
-        Or open {verifyUrl} directly →
-      </a>
+      {userCode && !expired && (
+        <a href={verifyUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: 'var(--matcha)', fontWeight: 600 }}>
+          Or open the sign-in page on this device →
+        </a>
+      )}
     </div>
   );
 }

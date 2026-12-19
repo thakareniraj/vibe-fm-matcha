@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "relay": "node --env-file=.env server/relay.mjs",
+    "relay": "node --env-file-if-exists=.env server/relay.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },

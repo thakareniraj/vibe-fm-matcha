@@ -2,6 +2,8 @@
 
 const YT_CLIENT_ID_KEY = 'vibe_fm_google_client_id';
 const YT_TOKEN_KEY = 'vibe_fm_yt_token';
+const YT_REFRESH_KEY = 'vibe_fm_yt_refresh';
+const YT_EXPIRY_KEY = 'vibe_fm_yt_expiry';
 const SCOPES = 'https://www.googleapis.com/auth/youtube.readonly';
 
 export interface YouTubePlaylist {
@@ -51,6 +53,39 @@ export function getStoredYouTubeToken(): string | null {
 
 export function clearYouTubeToken() {
   localStorage.removeItem(YT_TOKEN_KEY);
+  localStorage.removeItem(YT_REFRESH_KEY);
+  localStorage.removeItem(YT_EXPIRY_KEY);
+}
+
+/** Store the result of the QR (device-code) login. */
+export function saveYouTubeSession(accessToken: string, refreshToken?: string | null, expiresIn = 3600) {
+  localStorage.setItem(YT_TOKEN_KEY, accessToken);
+  localStorage.setItem(YT_EXPIRY_KEY, String(Date.now() + (expiresIn - 60) * 1000));
+  if (refreshToken) localStorage.setItem(YT_REFRESH_KEY, refreshToken);
+}
+
+/** Returns a usable access token, silently refreshing it through the relay if it has expired. */
+export async function getFreshYouTubeToken(): Promise<string | null> {
+  const token = localStorage.getItem(YT_TOKEN_KEY);
+  if (!token) return null;
+  const expiry = Number(localStorage.getItem(YT_EXPIRY_KEY) || 0);
+  if (!expiry || Date.now() < expiry) return token;
+
+  const refreshToken = localStorage.getItem(YT_REFRESH_KEY);
+  if (!refreshToken) return null;
+  try {
+    const res = await fetch('/api/youtube-qr/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.accessToken) return null;
+    saveYouTubeSession(data.accessToken, null, data.expiresIn);
+    return data.accessToken as string;
+  } catch {
+    return null;
+  }
 }
 
 export function loadGoogleGis(): Promise<void> {

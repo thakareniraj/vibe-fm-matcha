@@ -4,8 +4,60 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>vibe.fm — Matcha &amp; Linen</title>
+    <style>
+      #boot {
+        position: fixed; inset: 0; z-index: 9999;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+        background:
+          radial-gradient(circle at 18% 22%, rgba(132,169,140,.42), transparent 45%),
+          radial-gradient(circle at 82% 78%, rgba(221,161,94,.36), transparent 45%),
+          linear-gradient(135deg, #F4EFE6, #E8E2D3 55%, #DDE5D7);
+        color: #1B2A22; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        transition: opacity .6s ease, visibility .6s ease;
+      }
+      #boot.done { opacity: 0; visibility: hidden; }
+      #boot .boot-card {
+        display: flex; flex-direction: column; align-items: center; gap: 14px;
+        padding: 30px 46px 26px; border-radius: 32px;
+        background: rgba(255,253,248,.72); border: 1px solid rgba(255,255,255,.92);
+        box-shadow: 0 18px 45px rgba(40,54,24,.08); backdrop-filter: blur(14px);
+      }
+      #boot .steam path { fill: none; stroke: #84A98C; stroke-width: 3; stroke-linecap: round; opacity: 0; animation: boot-steam 2.4s ease-in-out infinite; }
+      #boot .steam path:nth-child(2) { animation-delay: .5s; }
+      #boot .steam path:nth-child(3) { animation-delay: 1s; }
+      #boot .bowl { animation: boot-bob 2.4s ease-in-out infinite; transform-origin: 50% 90%; }
+      #boot .boot-name { font-size: 26px; font-weight: 800; letter-spacing: -.5px; }
+      #boot .boot-name span { color: #BC6C25; }
+      #boot .boot-sub { font-size: 12.5px; color: #52665A; letter-spacing: .4px; }
+      #boot .boot-bar { width: 150px; height: 5px; border-radius: 99px; background: rgba(58,90,64,.14); overflow: hidden; }
+      #boot .boot-bar i { display: block; height: 100%; width: 40%; border-radius: 99px; background: linear-gradient(120deg, #3A5A40, #BC6C25); animation: boot-slide 1.3s ease-in-out infinite; }
+      @keyframes boot-steam { 0% { opacity: 0; transform: translateY(8px); } 40% { opacity: .85; } 100% { opacity: 0; transform: translateY(-10px); } }
+      @keyframes boot-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+      @keyframes boot-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(270%); } }
+      @media (prefers-reduced-motion: reduce) { #boot * { animation-duration: 6s !important; } }
+    </style>
   </head>
   <body>
+    <div id="boot" role="status" aria-live="polite" aria-label="Loading vibe.fm">
+      <div class="boot-card">
+        <svg width="96" height="86" viewBox="0 0 96 86" aria-hidden="true">
+          <g class="steam">
+            <path d="M36 28 C30 22, 42 18, 36 10" />
+            <path d="M48 28 C42 21, 54 17, 48 8" />
+            <path d="M60 28 C54 22, 66 18, 60 10" />
+          </g>
+          <g class="bowl">
+            <path d="M12 38 H84 C84 62 70 76 48 76 C26 76 12 62 12 38 Z" fill="#3A5A40" />
+            <ellipse cx="48" cy="38" rx="36" ry="7" fill="#84A98C" />
+            <ellipse cx="48" cy="38" rx="28" ry="4.5" fill="#A7C4A0" />
+            <rect x="30" y="76" width="36" height="5" rx="2.5" fill="#BC6C25" />
+          </g>
+        </svg>
+        <div class="boot-name">vibe<span>.fm</span></div>
+        <div class="boot-sub">steeping your vibe…</div>
+        <div class="boot-bar"><i></i></div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

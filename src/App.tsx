@@ -23,7 +23,9 @@ import {
   fetchMyYouTubePlaylists,
   fetchPlaylistTracks,
   getStoredGoogleClientId,
+  getFreshYouTubeToken,
   getStoredYouTubeToken,
+  saveYouTubeSession,
   requestYouTubeToken,
   YouTubePlaylist,
   YouTubeTrack,
@@ -51,7 +53,7 @@ export function App() {
   const [supportNotice, setSupportNotice] = useState<string | null>(null);
 
   // Under-development bar & modals state
-  const [devModal, setDevModal] = useState<'contribute' | 'suggestion' | null>(null);
+  const [devModal, setDevModal] = useState<'suggestion' | null>(null);
   const [suggestionSender, setSuggestionSender] = useState('');
   const [suggestionText, setSuggestionText] = useState('');
   const [devNotice, setDevNotice] = useState<string | null>(null);
@@ -84,6 +86,19 @@ export function App() {
   const [ytLoading, setYtLoading] = useState(false);
   const [ytAuthError, setYtAuthError] = useState<string | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<YouTubePreset | null>(null);
+  const [showYtQr, setShowYtQr] = useState(false);
+
+  // Silently renew an expired YouTube login (refresh token) on page load
+  useEffect(() => {
+    if (!getStoredYouTubeToken()) return;
+    getFreshYouTubeToken().then((tok) => {
+      if (tok) setYtToken(tok);
+      else {
+        clearYouTubeToken();
+        setYtToken(null);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -236,28 +251,8 @@ export function App() {
 
         <div className="nav-actions">
           <button
-            className={`peek-pill ${peekOpen && tab === 'home' ? 'active' : ''}`}
-            onClick={() => {
-              setSupportNotice(null);
-              if (tab !== 'home') {
-                setTab('home');
-                setPeekOpen(true);
-              } else {
-                setPeekOpen((prev) => !prev);
-              }
-            }}
-          >
-            <span className="peek-dot-wrap" aria-hidden="true">
-              <span className="peek-dot-ping" />
-              <span className="peek-dot" />
-            </span>
-            <span>peek inside</span>
-            <span aria-hidden="true">👀</span>
-          </button>
-
-          <button
             className={`status-chip ${spotifyToken || ytToken ? 'connected' : ''}`}
-            onClick={() => setConnectTab('spotify')}
+            onClick={() => setConnectTab('youtube')}
           >
             {spotifyToken || ytToken ? <CheckCircle2 size={15} /> : <Sparkles size={15} />}
             {spotifyToken ? 'Spotify Linked' : ytToken ? 'YouTube Linked' : 'Link Your Music'}
@@ -489,17 +484,18 @@ export function App() {
           </span>
         </div>
         <div className="dev-actions">
-          <button
-            type="button"
+          <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="btn-glass" style={{ padding: '7px 14px', fontSize: 12.5, textDecoration: 'none' }}>
+            Privacy
+          </a>
+          <a
             className="btn-glass"
-            style={{ padding: '7px 14px', fontSize: 12.5 }}
-            onClick={() => {
-              setDevNotice(null);
-              setDevModal('contribute');
-            }}
+            style={{ padding: '7px 14px', fontSize: 12.5, textDecoration: 'none' }}
+            href="https://github.com/thakareniraj/vibe-fm-matcha"
+            target="_blank"
+            rel="noopener noreferrer"
           >
             <Code2 size={14} /> Contribute to Interface
-          </button>
+          </a>
           <button
             type="button"
             className="btn-primary"
@@ -528,101 +524,39 @@ export function App() {
             </div>
 
             {connectTab === 'spotify' ? (
-              <>
-                {!spotifyToken ? (
-                  <>
-                    <h2 className="card-title">Log in to Spotify via QR or Link</h2>
-                    <SpotifyQrLogin
-                      clientId={spotifyClientId}
-                      onSuccess={(tok) => {
-                        setSpotifyToken(tok);
-                        setConnectTab(null);
-                      }}
-                    />
-
-                    {spotifyClientId && (
-                      <div className="pill-row" style={{ justifyContent: 'center' }}>
-                        <button className="btn-primary" onClick={() => startSpotifyAuth(spotifyClientId)}>
-                          Or Continue with Spotify in This Browser
-                        </button>
-                      </div>
-                    )}
-
-                    <hr style={{ border: 'none', borderTop: '1px solid rgba(58,90,64,0.15)' }} />
-                    <p className="card-sub">
-                      Or paste any Spotify Playlist / Track link (works without logging in):
-                    </p>
-                    <form onSubmit={handleQuickPasteModal} className="pill-row">
-                      <input
-                        className="input-glass"
-                        style={{ flex: 1 }}
-                        value={quickPaste}
-                        onChange={(e) => setQuickPaste(e.target.value)}
-                        placeholder="https://open.spotify.com/playlist/..."
-                      />
-                      <button className="btn-glass" type="submit">Load Link</button>
-                    </form>
-                    {pasteError && <p className="card-sub" style={{ color: 'var(--terracotta)' }}>{pasteError}</p>}
-                  </>
-                ) : (
-                  <>
-                    <h2 className="card-title">Your Spotify Library {spotifyDeviceId ? '(Player Ready)' : '(Connecting Player...)'}</h2>
-                    <div className="pill-row">
-                      <button
-                        className="btn-glass"
-                        onClick={() => {
-                          disconnectSpotify();
-                          setSpotifyToken(null);
-                        }}
-                      >
-                        Disconnect Spotify
-                      </button>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {spotifyPlaylists.map((pl) => (
-                        <button
-                          key={pl.id}
-                          className="btn-glass"
-                          style={{ justifyContent: 'space-between', borderRadius: 14, padding: '8px 12px' }}
-                          onClick={async () => {
-                            if (spotifyDeviceId) {
-                              await playSpotifyContextUri(spotifyToken, spotifyDeviceId, pl.uri);
-                              setConnectTab(null);
-                            }
-                          }}
-                        >
-                          <span>▶ {pl.name}</span>
-                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>{pl.trackCount} tracks</span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-
-                <details style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Site Owner Setup (Spotify Client ID for QR &amp; OAuth)</summary>
-                  <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                    <input
-                      className="input-glass"
-                      style={{ flex: 1 }}
-                      value={spotifyClientId}
-                      onChange={(e) => {
-                        setSpotifyClientId(e.target.value);
-                        saveSpotifyClientId(e.target.value);
-                      }}
-                      placeholder="VITE_SPOTIFY_CLIENT_ID"
-                    />
-                  </div>
-                </details>
-              </>
+              <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 0' }}>
+                <span className="dev-badge" style={{ alignSelf: 'center' }}>🚧 COMING SOON</span>
+                <h2 className="card-title">Spotify integration is coming soon</h2>
+                <p className="card-sub" style={{ lineHeight: 1.5 }}>
+                  We&apos;re still building Spotify login and in-browser playback. In the meantime, you can
+                  listen with the YouTube streams and playlists — just open the YouTube tab above.
+                </p>
+                <div className="pill-row" style={{ justifyContent: 'center' }}>
+                  <button className="btn-primary" onClick={() => { setConnectTab('youtube'); setPasteError(null); }}>
+                    Go to YouTube
+                  </button>
+                </div>
+              </div>
             ) : (
               <>
                 <h2 className="card-title">Log in to YouTube via QR or Link</h2>
-                {!ytToken && (
+                {!ytToken && !showYtQr && (
+                  <div className="pill-row" style={{ justifyContent: 'center' }}>
+                    <button className="btn-primary" onClick={() => setShowYtQr(true)}>
+                      📱 Connect with QR code
+                    </button>
+                  </div>
+                )}
+
+                {!ytToken && showYtQr && (
                   <YouTubeQrLogin
                     tvClientId={tvClientId}
                     tvClientSecret={tvClientSecret}
-                    onSuccess={(tok) => setYtToken(tok)}
+                    onSuccess={({ accessToken, refreshToken, expiresIn }) => {
+                      saveYouTubeSession(accessToken, refreshToken, expiresIn);
+                      setYtToken(accessToken);
+                      setShowYtQr(false);
+                    }}
                   />
                 )}
 
@@ -661,11 +595,25 @@ export function App() {
                         Liked Music
                       </button>
                       {ytPlaylists.map((pl) => (
-                        <button key={pl.id} className="btn-glass" onClick={() => loadYouTubeLibrary(ytToken, pl.id)}>
-                          {pl.title}
-                        </button>
+                        <span key={pl.id} style={{ display: 'inline-flex', gap: 4 }}>
+                          <button className="btn-glass" onClick={() => loadYouTubeLibrary(ytToken, pl.id)}>
+                            {pl.title}
+                          </button>
+                          <button
+                            className="btn-primary"
+                            title={`Play all of "${pl.title}"`}
+                            aria-label={`Play playlist ${pl.title}`}
+                            onClick={() => {
+                              setSpotifyEmbedUrl(null);
+                              setSelectedVideo({ id: pl.id, title: pl.title, subtitle: 'Your YouTube Playlist', isPlaylist: true });
+                              setConnectTab(null);
+                            }}
+                          >
+                            ▶
+                          </button>
+                        </span>
                       ))}
-                      <button className="btn-glass" onClick={() => { clearYouTubeToken(); setYtToken(null); setYtPlaylists([]); setYtTracks([]); }}>
+                      <button className="btn-glass" onClick={() => { clearYouTubeToken(); setYtToken(null); setYtPlaylists([]); setYtTracks([]); setShowYtQr(false); }}>
                         Sign Out
                       </button>
                     </div>
@@ -737,7 +685,7 @@ export function App() {
           <div className="glass-card modal-card" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
             <div className="peek-header">
               <span className="dev-badge">
-                {devModal === 'contribute' ? '🧩 INTERFACE CONTRIBUTION' : '💌 DIRECT SUGGESTION'}
+                💌 DIRECT SUGGESTION
               </span>
               <button
                 type="button"
@@ -750,46 +698,6 @@ export function App() {
               </button>
             </div>
 
-            {devModal === 'contribute' ? (
-              <>
-                <h2 className="card-title">Contribute to the Website Interface</h2>
-                <p className="card-sub" style={{ lineHeight: 1.5 }}>
-                  Want to help design or build new UI components, themes, or soundscape widgets for vibe.fm?
-                  We welcome pull requests and design ideas while the site is in active development.
-                </p>
-                <div className="peek-compare-box highlight" style={{ fontSize: 13 }}>
-                  <div style={{ fontWeight: 800, marginBottom: 4 }}>How to jump in:</div>
-                  <div>• Share UI/UX tweaks, accessibility fixes, or new cozy widgets</div>
-                  <div>• Add your GitHub repo or contribution link here once ready</div>
-                </div>
-                {devNotice && (
-                  <p className="card-sub" style={{ color: 'var(--matcha-deep)', fontSize: 12.5 }}>
-                    {devNotice}
-                  </p>
-                )}
-                <div className="pill-row">
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() =>
-                      setDevNotice('Repository link not added yet — share your GitHub URL whenever ready!')
-                    }
-                  >
-                    <Code2 size={14} /> Open Contribution Guide
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-glass"
-                    onClick={() => {
-                      setDevNotice(null);
-                      setDevModal('suggestion');
-                    }}
-                  >
-                    Or send a UI idea via Mail
-                  </button>
-                </div>
-              </>
-            ) : (
               <>
                 <h2 className="card-title">Write a Suggestion Directly to Our Mail</h2>
                 <p className="card-sub" style={{ lineHeight: 1.5 }}>
@@ -848,7 +756,6 @@ export function App() {
                   </div>
                 </form>
               </>
-            )}
           </div>
         </div>
       )}
