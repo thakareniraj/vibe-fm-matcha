@@ -265,7 +265,7 @@ export function App() {
           <main className="home-bento">
             <section className="glass-card hero-card">
               <div className="photo-frame tall">
-                <img src="/images/chill-bunny.jpg" alt="Chill Bunny on couch with sunglasses and pizza" />
+                <img src={`${import.meta.env.BASE_URL}images/chill-bunny.jpg`} alt="Chill Bunny on couch with sunglasses and pizza" />
                 <span className="photo-badge">● CHILL MODE</span>
               </div>
               <h1 className="card-title">Sunday Couch Session</h1>
@@ -403,7 +403,7 @@ export function App() {
               ) : (
                 <section className="glass-card hero-card">
                   <div className="photo-frame wide">
-                    <img src="/images/cinema-cat.jpg" alt="Cinema Cat with sunglasses and iced coffee" />
+                    <img src={`${import.meta.env.BASE_URL}images/cinema-cat.jpg`} alt="Cinema Cat with sunglasses and iced coffee" />
                     <span className="photo-badge amber">● LATE NIGHT</span>
                   </div>
                   <h2 className="card-title">Midnight Cinema &amp; Iced Coffee</h2>
@@ -484,7 +484,7 @@ export function App() {
           </span>
         </div>
         <div className="dev-actions">
-          <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="btn-glass" style={{ padding: '7px 14px', fontSize: 12.5, textDecoration: 'none' }}>
+          <a href={`${import.meta.env.BASE_URL}privacy.html`} target="_blank" rel="noopener noreferrer" className="btn-glass" style={{ padding: '7px 14px', fontSize: 12.5, textDecoration: 'none' }}>
             Privacy
           </a>
           <a
