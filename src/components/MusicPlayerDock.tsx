@@ -63,10 +63,11 @@ declare global {
 
 export function parseYouTubeInput(input: string): { type: 'video' | 'playlist'; id: string } | null {
   const trimmed = input.trim();
-  const listMatch = trimmed.match(/[?&]list=([a-zA-Z0-9_-]+)/);
-  if (listMatch) return { type: 'playlist', id: listMatch[1] };
+    const listMatch = trimmed.match(/[?&]list=([a-zA-Z0-9_-]+)/);
+  const vidMatch = trimmed.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|live\/)([a-zA-Z0-9_-]{11})/);
+  // Mix lists (RD...) often fail to load as playlists, so play the video instead
+  if (listMatch && !(vidMatch && listMatch[1].startsWith('RD'))) return { type: 'playlist', id: listMatch[1] };
   if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return { type: 'video', id: trimmed };
-  const vidMatch = trimmed.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
   if (vidMatch) return { type: 'video', id: vidMatch[1] };
   return null;
 }
@@ -200,6 +201,7 @@ export function MusicPlayerDock({
       if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
         const tag = document.createElement('script');
         tag.src = 'https://www.youtube.com/iframe_api';
+        tag.onerror = () => setYtError('Could not load YouTube. Check your connection or ad blocker, then reload');
         document.body.appendChild(tag);
       }
     }
@@ -219,9 +221,17 @@ export function MusicPlayerDock({
     onPresetRef.current = autoSkipPreset;
   });
 
+  useEffect(() => {
+    if (!spotifyEmbedUrl) return;
+    pendingPlayRef.current = false;
+    pendingItemRef.current = null;
+    if (ytReady) playerRef.current?.pauseVideo();
+  }, [spotifyEmbedUrl, ytReady]);
+
   // A video chosen from the connect modal (library or pasted link) wins over presets
   useEffect(() => {
     if (!selectedVideo) return;
+    autoSkipsRef.current = 0;
     setPastedItem(null);
     setYtError(null);
     loadItem(selectedVideo);
@@ -284,6 +294,7 @@ export function MusicPlayerDock({
       subtitle: 'YouTube Link',
       isPlaylist: ytParsed.type === 'playlist',
     };
+    autoSkipsRef.current = 0;
     setPastedItem(item);
     loadItem(item);
     setCustomUrl('');
@@ -312,12 +323,12 @@ export function MusicPlayerDock({
 
       <div className="player-body">
         <div className="player-kicker">
-          {spotifyEmbedUrl
-            ? 'NOW PLAYING · SPOTIFY EMBED (ZERO-LOGIN)'
-            : isSpotifyConnected
-              ? 'NOW PLAYING · SPOTIFY CONNECTED'
-              : ytError
-                ? `PLAYER NOTICE · ${ytError}`
+          {ytError
+            ? `PLAYER NOTICE · ${ytError}`
+            : spotifyEmbedUrl
+              ? 'NOW PLAYING · SPOTIFY EMBED (ZERO-LOGIN)'
+              : isSpotifyConnected
+                ? 'NOW PLAYING · SPOTIFY CONNECTED'
                 : `NOW PLAYING · ${currentPreset.subtitle}${ytReady ? '' : ' (LOADING...)'}`}
         </div>
         <div className="player-title">
