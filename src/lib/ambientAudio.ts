@@ -4,18 +4,25 @@ class AmbientAudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private active: Record<string, { stop: () => void; gain: GainNode }> = {};
+  private muted = false;
 
   private ensureContext() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.65;
+      this.master.gain.value = this.muted ? 0 : 0.65;
       this.master.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
+  }
+
+  toggleMute(): boolean {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.65;
+    return this.muted;
   }
 
   toggle(layer: 'rain' | 'vinyl' | 'sub'): boolean {
