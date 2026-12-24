@@ -249,6 +249,30 @@ export function MusicPlayerDock({
     else player.playVideo();
   };
 
+  // Keyboard shortcuts: Space = play/pause, M = mute ambient audio.
+  // No dependency array, so the listener always sees the latest player state.
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      // Don't trigger while the user is typing
+      if (target?.isContentEditable || target?.closest('input, textarea, select')) return;
+
+      if (e.code === 'Space') {
+        // Leave Space alone on buttons and links, and while the Spotify embed is open
+        if (target?.closest('button, a') || spotifyEmbedUrl) return;
+        e.preventDefault(); // stop the page from scrolling
+        if (!e.repeat) togglePlay();
+      } else if (e.key.toLowerCase() === 'm' && !e.repeat) {
+        ambientAudio.toggleMute();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  });
+
   const autoSkipPreset = () => {
     if (selectedVideoRef.current || pastedRef.current) {
       setYtError('Video unavailable — try Next Stream or paste another link');
