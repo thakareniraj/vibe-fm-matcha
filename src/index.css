@@ -633,6 +633,14 @@ body {
   border-color: var(--matcha);
 }
 
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+.seq-step:focus-visible {
+  outline: 3px solid var(--matcha-deep);
+  outline-offset: 2px;
+}
+
 .eq-wave {
   display: inline-flex;
   align-items: flex-end;
