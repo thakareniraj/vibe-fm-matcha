@@ -364,17 +364,17 @@ export function MusicPlayerDock({
         </div>
 
         <div className="player-controls">
-          <button className="btn-primary" onClick={togglePlay}>
+          <button className="btn-primary" onClick={togglePlay} aria-label={ytPlaying ? 'Pause' : 'Play'}>
             {ytPlaying ? <Pause size={15} /> : <Play size={15} />}
             {ytPlaying ? 'Pause' : ytReady ? 'Play YouTube' : 'Loading...'}
           </button>
 
-          <button className="btn-glass" onClick={nextPreset}>
+          <button className="btn-glass" onClick={nextPreset} aria-label="Next stream">
             <SkipForward size={15} />
             Next Stream
           </button>
 
-          <button className={`btn-glass ${rainOn ? 'active' : ''}`} onClick={onToggleRain}>
+          <button className={`btn-glass ${rainOn ? 'active' : ''}`} onClick={onToggleRain} aria-label="Toggle rain sound" aria-pressed={rainOn}>
             <CloudRain size={15} />
             Rain
           </button>
@@ -382,6 +382,8 @@ export function MusicPlayerDock({
           <button
             className={`btn-glass ${vinylOn ? 'active' : ''}`}
             onClick={() => setVinylOn(ambientAudio.toggle('vinyl'))}
+            aria-label="Toggle vinyl sound"
+            aria-pressed={vinylOn}
           >
             <Disc size={15} />
             Vinyl
@@ -390,23 +392,26 @@ export function MusicPlayerDock({
           <button
             className={`btn-glass ${subOn ? 'active' : ''}`}
             onClick={() => setSubOn(ambientAudio.toggle('sub'))}
+            aria-label="Toggle warm sub sound"
+            aria-pressed={subOn}
           >
             <Waves size={15} />
             Warm Sub
           </button>
 
-          <button className={`btn-glass ${ytConnected ? 'active' : ''}`} onClick={() => onOpenConnectModal('youtube')}>
+          <button className={`btn-glass ${ytConnected ? 'active' : ''}`} onClick={() => onOpenConnectModal('youtube')} aria-label="Connect YouTube">
             <Link2 size={14} />
             YouTube
           </button>
 
-          <button className={`btn-glass ${spotifyToken || spotifyEmbedUrl ? 'active' : ''}`} onClick={() => onOpenConnectModal('spotify')}>
+          <button className={`btn-glass ${spotifyToken || spotifyEmbedUrl ? 'active' : ''}`} onClick={() => onOpenConnectModal('spotify')} aria-label="Connect Spotify">
             <Link2 size={14} />
             Spotify
           </button>
 
           <form onSubmit={handlePasteSubmit} style={{ display: 'flex', gap: 6 }}>
             <input
+              aria-label="Paste a YouTube or Spotify link"
               className="input-glass"
               value={customUrl}
               onChange={(e) => setCustomUrl(e.target.value)}

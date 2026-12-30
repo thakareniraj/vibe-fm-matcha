@@ -62,14 +62,15 @@ export function SoundLabView() {
             <p className="card-sub">16-step Web Audio synth &amp; drum loop ({bpm} BPM)</p>
           </div>
           <div className="pill-row">
-            <button className="btn-primary" onClick={() => setPlaying((p) => !p)}>
+            <button className="btn-primary" onClick={() => setPlaying((p) => !p)} aria-label={playing ? 'Stop loop' : 'Play loop'} aria-pressed={playing}>
               {playing ? <Pause size={15} /> : <Play size={15} />}
               {playing ? 'Stop Loop' : 'Play Loop'}
             </button>
-            <button className="btn-glass" onClick={() => setBpm((b) => Math.max(60, b - 6))}>- BPM</button>
-            <button className="btn-glass" onClick={() => setBpm((b) => Math.min(150, b + 6))}>+ BPM</button>
+            <button className="btn-glass" onClick={() => setBpm((b) => Math.max(60, b - 6))} aria-label={`Decrease tempo, currently ${bpm} BPM`}>- BPM</button>
+            <button className="btn-glass" onClick={() => setBpm((b) => Math.min(150, b + 6))} aria-label={`Increase tempo, currently ${bpm} BPM`}>+ BPM</button>
             <button
               className="btn-glass"
+              aria-label="Clear sequencer pattern"
               onClick={() => setSeq({ KICK: Array(16).fill(0), SNARE: Array(16).fill(0), HIHAT: Array(16).fill(0), PAD: Array(16).fill(0) })}
             >
               <Trash2 size={14} /> Clear
@@ -86,7 +87,8 @@ export function SoundLabView() {
                   key={i}
                   className={`seq-step ${on ? 'on' : ''} ${playing && step === i ? 'now' : ''}`}
                   onClick={() => toggleCell(track, i)}
-                  aria-label={`${track} step ${i + 1}`}
+                  aria-label={`${track} step ${i + 1}, ${on ? 'on' : 'off'}`}
+                  aria-pressed={Boolean(on)}
                 />
               ))}
             </div>
@@ -105,12 +107,13 @@ export function SoundLabView() {
         </div>
 
         <div className="pill-row">
-          <button className="btn-primary" onClick={() => setPomoRunning((r) => !r)}>
+          <button className="btn-primary" onClick={() => setPomoRunning((r) => !r)} aria-label={pomoRunning ? 'Pause focus timer' : 'Start focus timer'} aria-pressed={pomoRunning}>
             {pomoRunning ? <Pause size={15} /> : <Play size={15} />}
             {pomoRunning ? 'Pause Timer' : 'Start Focus'}
           </button>
           <button
             className="btn-glass"
+            aria-label="Reset focus timer to 25 minutes"
             onClick={() => {
               setPomoRunning(false);
               setPomoSec(25 * 60);
